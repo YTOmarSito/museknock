@@ -48,6 +48,8 @@ export class Inbox extends DurableObject<MuseBindings> {
     this.credentials = new CredentialStore(ctx.storage, reused ? undefined : secret)
     const bootstrap = bootstrapDevice(env)
     const activePairing = ctx.storage.kv.get<string>('active-pairing') ?? null
+    TELEGRAM_BOT_TOKEN?: string,
+    TELEGRAM_CHAT_ID?: string,
     this.device = bootstrap ?? null
     this.pairing = bootstrap === undefined ? activePairing : bootstrap && pairingFingerprint(bootstrap)
     this.queue = this.deliveryQueue()
@@ -576,6 +578,19 @@ export class Inbox extends DurableObject<MuseBindings> {
       text: 'MuseKnock test notification.',
     })
   }
+  async sendTelegramMessage(text: string, chatId?: string) {
+  const token = this.env.TELEGRAM_BOT_TOKEN
+  if (!token) return { error: 'Set TELEGRAM_BOT_TOKEN in the Worker secrets.' }
+  const chat = chatId ?? this.env.TELEGRAM_CHAT_ID ?? '1341247078'
+  const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ chat_id: Number(chat), text }),
+  })
+  if (!res.ok) return { error: `Telegram rejected the message: ${res.status}` }
+  const data = (await res.json()) as { result?: { message_id?: number } }
+  return { ok: true, message_id: data.result?.message_id }
+}
 
   listSideChats() {
     return this.queue.listSideChats()
