@@ -19,6 +19,7 @@ type DeliveryControls = Pick<
   | 'createBrowserSetupLink'
   | 'createSettingsLink'
   | 'sendTestNotification'
+  | 'sendTelegramMessage'
 >
 
 const readOnly = { readOnlyHint: true, openWorldHint: false }
@@ -219,7 +220,22 @@ export async function handleMcp(
         return result(receipt)
       },
     )
-
+server.registerTool(
+  'send_telegram_message',
+  {
+    description: 'Send a message to Telegram with the bot token.',
+    inputSchema: {
+      text: z.string().min(1).max(4096),
+      chatId: z.string().optional(),
+    },
+    annotations: { readOnlyHint: false, openWorldHint: true },
+  },
+  async ({ text, chatId }) => {
+    const outcome = await inbox.sendTelegramMessage(text, chatId)
+    if ('error' in outcome) return failure(outcome.error)
+    return result(outcome)
+  },
+)
   }
 
   const transport = new WebStandardStreamableHTTPServerTransport({
