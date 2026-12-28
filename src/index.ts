@@ -232,6 +232,34 @@ mcp.use(
 mcp.all('/', (c) => handleMcp(c.req.raw, inbox(c.env), c.get('role')))
 app.route('/mcp', mcp)
 
+// Serve photos received from Telegram without storing them anywhere.
+// The photo stays on Telegram's servers. When this URL is opened, the
+// worker calls Telegram getFile, downloads the file, and streams it back.
+// No R2 bucket, KV namespace or other paid storage is needed.
+// The file_id is unguessable, so the URL itself is the access control.
+// Keep it out of public pages and logs.
+app.get('/v1/photos/telegram/:fileId', async (c) => {
+  const fileId = c.req.param('fileId')
+  if (!/^[A-Za-z0-9_-]{10,128}$/.test(fileId)) return c.text('Not found', 404)
+  const token = c.env.TELEGRAM_BOT_TOKEN
+  if (!token) return c.text('Photos are not configured', 503)
+  const getFileRes = await fetch(
+    `https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(fileId)}`,
+  )
+  if (!getFileRes.ok) return c.text('Photo not found on Telegram', 404)
+  const getFileData = (await getFileRes.json()) as { result?: { file_path?: string } }
+  const filePath = getFileData.result?.file_path
+  if (!filePath) return c.text('Photo not found on Telegram', 404)
+  const downloadRes = await fetch(`https://api.telegram.org/file/bot${token}/${filePath}`)
+  if (!downloadRes.ok) return c.text('Photo download failed', 502)
+  return new Response(downloadRes.body, {
+    headers: {
+      'Content-Type': downloadRes.headers.get('Content-Type') ?? 'image/jpeg',
+      'Cache-Control': 'private, max-age=3600',
+    },
+  })
+})
+
 export default {
   fetch: app.fetch,
   async scheduled(_controller: ScheduledController, env: WorkerEnv['Bindings']) {
