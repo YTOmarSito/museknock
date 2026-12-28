@@ -20,6 +20,8 @@ type DeliveryControls = Pick<
   | 'createSettingsLink'
   | 'sendTestNotification'
   | 'sendTelegramMessage'
+  | 'sendTelegramDocument'
+  | 'sendTelegramPhoto'
 >
 
 const readOnly = { readOnlyHint: true, openWorldHint: false }
@@ -232,6 +234,41 @@ server.registerTool(
   },
   async ({ text, chatId }) => {
     const outcome = await inbox.sendTelegramMessage(text, chatId)
+    if ('error' in outcome) return failure(outcome.error)
+    return result(outcome)
+  },
+)
+server.registerTool(
+  'send_telegram_document',
+  {
+    description: 'Send a file to Telegram. Pass a public https URL of the file; the worker downloads it and uploads it to Telegram as a document. Use for PDFs, spreadsheets and any non-image file, and for images you want to arrive as a file.',
+    inputSchema: {
+      url: z.string().url().max(2048),
+      filename: z.string().min(1).max(255).optional(),
+      caption: z.string().min(1).max(1024).optional(),
+      chatId: z.string().optional(),
+    },
+    annotations: { readOnlyHint: false, openWorldHint: true },
+  },
+  async ({ url, filename, caption, chatId }) => {
+    const outcome = await inbox.sendTelegramDocument(url, filename ?? '', caption ?? '', chatId ?? '')
+    if ('error' in outcome) return failure(outcome.error)
+    return result(outcome)
+  },
+)
+server.registerTool(
+  'send_telegram_photo',
+  {
+    description: 'Send an image to Telegram so it shows inline as a photo. Pass a public https URL of the image; the worker downloads it and uploads it to Telegram. The URL must point to an image (JPEG, PNG, WebP, GIF, etc.), max 10 MB.',
+    inputSchema: {
+      url: z.string().url().max(2048),
+      caption: z.string().min(1).max(1024).optional(),
+      chatId: z.string().optional(),
+    },
+    annotations: { readOnlyHint: false, openWorldHint: true },
+  },
+  async ({ url, caption, chatId }) => {
+    const outcome = await inbox.sendTelegramPhoto(url, caption ?? '', chatId ?? '')
     if ('error' in outcome) return failure(outcome.error)
     return result(outcome)
   },

@@ -592,6 +592,93 @@ export class Inbox extends DurableObject<MuseBindings> {
   return { ok: true, message_id: data.result?.message_id }
 }
 
+  // Send a file to Telegram. Muse cannot pass file bytes through MCP
+  // (tool requests are capped at 32 KB), so it passes a public URL instead
+  // and the worker downloads the file and re-uploads it to Telegram as
+  // multipart/form-data. Empty strings mean "not provided": Durable Object
+  // RPC does not accept undefined arguments, so the MCP layer passes ''.
+  private async downloadFileForTelegram(url: string, maxBytes: number) {
+    let parsed: URL
+    try {
+      parsed = new URL(url)
+    } catch {
+      return { error: 'The file URL is not valid.' } as const
+    }
+    if (parsed.protocol !== 'https:') return { error: 'The file URL must use https.' } as const
+    const res = await fetch(url, { redirect: 'follow' })
+    if (!res.ok) return { error: `Could not download the file: ${res.status}` } as const
+    const bytes = await res.arrayBuffer()
+    if (bytes.byteLength > maxBytes) {
+      return { error: `The file is larger than ${Math.round(maxBytes / 1024 / 1024)} MB.` } as const
+    }
+    if (bytes.byteLength === 0) return { error: 'The file is empty.' } as const
+    return {
+      bytes,
+      contentType: res.headers.get('Content-Type')?.split(';')[0].trim() || 'application/octet-stream',
+    } as const
+  }
+
+  private cleanFileName(name: string, fallback: string): string {
+    const base = name.split('/').pop()?.trim() || fallback
+    const cleaned = base.replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 255)
+    return cleaned || fallback
+  }
+
+  async sendTelegramDocument(url: string, filename: string, caption: string, chatId: string) {
+    const token = this.env.TELEGRAM_BOT_TOKEN
+    if (!token) return { error: 'Set TELEGRAM_BOT_TOKEN in the Worker secrets.' }
+    const chat = chatId || this.env.TELEGRAM_CHAT_ID || '1341247078'
+    const fileName = this.cleanFileName(
+      filename || new URL(url).pathname.split('/').pop() || 'file',
+      'file',
+    )
+    const downloaded = await this.downloadFileForTelegram(url, 20 * 1024 * 1024)
+    if ('error' in downloaded) return downloaded
+    const form = new FormData()
+    form.append('chat_id', chat)
+    form.append('document', new Blob([downloaded.bytes], { type: downloaded.contentType }), fileName)
+    if (caption) form.append('caption', caption.slice(0, 1024))
+    const res = await fetch(`https://api.telegram.org/bot${token}/sendDocument`, {
+      method: 'POST',
+      body: form,
+    })
+    if (!res.ok) {
+      const detail = (await res.json().catch(() => null)) as { description?: string } | null
+      return { error: `Telegram rejected the file: ${res.status}${detail?.description ? ` - ${detail.description}` : ''}` }
+    }
+    const data = (await res.json()) as { result?: { message_id?: number } }
+    return { ok: true, message_id: data.result?.message_id, filename: fileName }
+  }
+
+  async sendTelegramPhoto(url: string, caption: string, chatId: string) {
+    const token = this.env.TELEGRAM_BOT_TOKEN
+    if (!token) return { error: 'Set TELEGRAM_BOT_TOKEN in the Worker secrets.' }
+    const chat = chatId || this.env.TELEGRAM_CHAT_ID || '1341247078'
+    const downloaded = await this.downloadFileForTelegram(url, 10 * 1024 * 1024)
+    if ('error' in downloaded) return downloaded
+    if (!downloaded.contentType.startsWith('image/')) {
+      return { error: `The URL is not an image (Content-Type: ${downloaded.contentType}). Use send_telegram_document for other files.` }
+    }
+    const fileName = this.cleanFileName(
+      new URL(url).pathname.split('/').pop() || 'photo.jpg',
+      'photo.jpg',
+    )
+    const form = new FormData()
+    form.append('chat_id', chat)
+    form.append('photo', new Blob([downloaded.bytes], { type: downloaded.contentType }), fileName)
+    if (caption) form.append('caption', caption.slice(0, 1024))
+    const res = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
+      method: 'POST',
+      body: form,
+    })
+    if (!res.ok) {
+      const detail = (await res.json().catch(() => null)) as { description?: string } | null
+      return { error: `Telegram rejected the photo: ${res.status}${detail?.description ? ` - ${detail.description}` : ''}` }
+    }
+    const data = (await res.json()) as { result?: { message_id?: number } }
+    return { ok: true, message_id: data.result?.message_id, filename: fileName }
+  }
+
   listSideChats() {
     return this.queue.listSideChats()
   }

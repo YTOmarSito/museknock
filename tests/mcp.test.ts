@@ -33,7 +33,9 @@ test('MCP readers inspect delivery rules; only administrators can change them', 
     'get_setup_status',
     'list_side_chats',
     'list_sources',
+    'send_telegram_document',
     'send_telegram_message',
+    'send_telegram_photo',
     'send_test_notification',
   ])
 
