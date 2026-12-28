@@ -578,10 +578,10 @@ export class Inbox extends DurableObject<MuseBindings> {
       text: 'MuseKnock test notification.',
     })
   }
-  async sendTelegramMessage(text: string, chatId?: string) {
+  async sendTelegramMessage(text: string, chatId: string) {
   const token = this.env.TELEGRAM_BOT_TOKEN
   if (!token) return { error: 'Set TELEGRAM_BOT_TOKEN in the Worker secrets.' }
-  const chat = chatId ?? this.env.TELEGRAM_CHAT_ID ?? '1341247078'
+  const chat = chatId || this.env.TELEGRAM_CHAT_ID || '1341247078'
   const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

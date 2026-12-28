@@ -4,6 +4,7 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 import { sideChatId } from './muse-device.ts'
 import type { Inbox } from './inbox.ts'
+import { sendTelegramDocument, sendTelegramPhoto, type TelegramEnv } from './telegram-send.ts'
 
 export type McpRole = 'read' | 'admin' | 'recovery'
 
@@ -20,8 +21,6 @@ type DeliveryControls = Pick<
   | 'createSettingsLink'
   | 'sendTestNotification'
   | 'sendTelegramMessage'
-  | 'sendTelegramDocument'
-  | 'sendTelegramPhoto'
 >
 
 const readOnly = { readOnlyHint: true, openWorldHint: false }
@@ -39,6 +38,7 @@ export async function handleMcp(
   request: Request,
   inbox: DeliveryControls,
   role: McpRole,
+  telegramEnv: TelegramEnv,
 ): Promise<Response> {
   const origin = request.headers.get('Origin')
   if (origin !== null && origin !== new URL(request.url).origin) {
@@ -233,12 +233,18 @@ server.registerTool(
     annotations: { readOnlyHint: false, openWorldHint: true },
   },
   async ({ text, chatId }) => {
-    const outcome = await inbox.sendTelegramMessage(text, chatId)
-    if ('error' in outcome) return failure(outcome.error)
+    const outcome = await inbox.sendTelegramMessage(text, chatId ?? '')
+    // The Durable Object stub types the error as possibly undefined;
+    // at runtime it is always a string when the call fails.
+    if ('error' in outcome) return failure(outcome.error ?? 'Telegram rejected the message.')
     return result(outcome)
   },
 )
 server.registerTool(
+  // NOTE: document/photo sending runs in the Worker, not in the Inbox
+  // Durable Object (see telegram-send.ts). A Durable Object instance
+  // keeps running the Worker version that created it, so a method added
+  // to the Inbox class later is not callable on the existing object.
   'send_telegram_document',
   {
     description: 'Send a file to Telegram. Pass a public https URL of the file; the worker downloads it and uploads it to Telegram as a document. Use for PDFs, spreadsheets and any non-image file, and for images you want to arrive as a file.',
@@ -251,7 +257,7 @@ server.registerTool(
     annotations: { readOnlyHint: false, openWorldHint: true },
   },
   async ({ url, filename, caption, chatId }) => {
-    const outcome = await inbox.sendTelegramDocument(url, filename ?? '', caption ?? '', chatId ?? '')
+    const outcome = await sendTelegramDocument(telegramEnv, url, filename ?? '', caption ?? '', chatId ?? '')
     if ('error' in outcome) return failure(outcome.error)
     return result(outcome)
   },
@@ -268,7 +274,7 @@ server.registerTool(
     annotations: { readOnlyHint: false, openWorldHint: true },
   },
   async ({ url, caption, chatId }) => {
-    const outcome = await inbox.sendTelegramPhoto(url, caption ?? '', chatId ?? '')
+    const outcome = await sendTelegramPhoto(telegramEnv, url, caption ?? '', chatId ?? '')
     if ('error' in outcome) return failure(outcome.error)
     return result(outcome)
   },
