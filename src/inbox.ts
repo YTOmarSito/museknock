@@ -20,6 +20,8 @@ export type MuseBindings = MuseDeviceBindings & {
   BLUESKY_DID?: string
   BLUESKY_IDENTIFIER?: string
   BLUESKY_APP_PASSWORD?: string
+  TELEGRAM_BOT_TOKEN?: string,
+  TELEGRAM_CHAT_ID?: string,
 }
 
 export class Inbox extends DurableObject<MuseBindings> {
@@ -48,8 +50,6 @@ export class Inbox extends DurableObject<MuseBindings> {
     this.credentials = new CredentialStore(ctx.storage, reused ? undefined : secret)
     const bootstrap = bootstrapDevice(env)
     const activePairing = ctx.storage.kv.get<string>('active-pairing') ?? null
-    TELEGRAM_BOT_TOKEN?: string,
-    TELEGRAM_CHAT_ID?: string,
     this.device = bootstrap ?? null
     this.pairing = bootstrap === undefined ? activePairing : bootstrap && pairingFingerprint(bootstrap)
     this.queue = this.deliveryQueue()
